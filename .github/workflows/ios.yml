@@ -1,0 +1,41 @@
+name: Ariva iOS simulator build
+
+# Probe: which Xcode, SDKs and simulators does the hosted macOS runner have?
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'ios/**'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Runner facts
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n hw.ncpu hw.memsize
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i -E "ios|simulator" || true
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep -i iphone | tail -12
+          xcrun simctl list devices available | head -60
+          swift --version
+          which xcodegen brew bun || true
+          brew --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          repository: manishonc/ariva
+          ref: claude/project-thread-qs6039
+          token: ${{ secrets.ARIVA_SOURCE_TOKEN }}
+          path: src
+          sparse-checkout: docs
+      - name: Source reachable
+        run: ls src | head
