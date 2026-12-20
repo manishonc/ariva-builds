@@ -67,9 +67,9 @@ jobs:
         id: ci
         working-directory: src
         run: |
-          # ios/MODE: "full" (default) or "kit" (unit tests only, no simulator).
+          # ios/MODE: "full" (default), "kit" (unit tests only, no simulator) or "e2e" (full plus a throwaway server).
           MODE="$(tr -d '[:space:]' < ../runner/ios/MODE 2>/dev/null || true)"
-          [[ "$MODE" =~ ^(full|kit)$ ]] || MODE=full
+          [[ "$MODE" =~ ^(full|kit|e2e)$ ]] || MODE=full
           ARIVA_CI_MODE="$MODE" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
 
       - name: Publish results to the private repo
