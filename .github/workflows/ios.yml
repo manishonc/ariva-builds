@@ -66,7 +66,11 @@ jobs:
       - name: Build and test on the simulator
         id: ci
         working-directory: src
-        run: apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
+        run: |
+          # ios/MODE: "full" (default) or "kit" (unit tests only, no simulator).
+          MODE="$(tr -d '[:space:]' < ../runner/ios/MODE 2>/dev/null || true)"
+          [[ "$MODE" =~ ^(full|kit)$ ]] || MODE=full
+          ARIVA_CI_MODE="$MODE" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
 
       - name: Publish results to the private repo
         if: always()
