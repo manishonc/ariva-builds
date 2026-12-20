@@ -1,41 +1,97 @@
 name: Ariva iOS simulator build
 
-# Probe: which Xcode, SDKs and simulators does the hosted macOS runner have?
+# Builds the native iOS app (apps/ios) from the private manishonc/ariva repo and
+# tests it on the iOS Simulator. This repo is public only so GitHub-hosted macOS
+# runners are free; it holds no app code. Compiler output, test logs and
+# simulator screenshots are published to a release on the PRIVATE repo, never
+# here: this log only shows step names and pass/fail.
+#
+# Triggered by the private repo (repository_dispatch), by hand (Run workflow),
+# or by a push to a claude/** branch of this repo that touches ios/ (ios/REF
+# names the branch or SHA of manishonc/ariva to build).
 on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or SHA of manishonc/ariva to build'
+        default: main
+  repository_dispatch:
+    types: [ios-build]
   push:
     branches: ['claude/**']
     paths:
-      - '.github/workflows/ios.yml'
       - 'ios/**'
+      - '.github/workflows/ios.yml'
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  probe:
+  test:
+    # The Xcode 27 image (macOS 27, iOS 27 simulators). macos-latest is still macOS 26.
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 60
+    env:
+      # Inputs go through env + validation, never straight into shell text.
+      REF_IN: ${{ github.event.inputs.ref || github.event.client_payload.ref }}
+      SOURCE_REPO: manishonc/ariva
     steps:
-      - name: Runner facts
+      - name: Check out this runner repo (ios/REF only)
+        uses: actions/checkout@v4
+        with:
+          path: runner
+          sparse-checkout: ios
+          persist-credentials: false
+
+      - name: Resolve the source ref
+        id: ref
         run: |
-          sw_vers
-          uname -m
-          sysctl -n hw.ncpu hw.memsize
-          ls /Applications | grep -i xcode || true
-          xcodebuild -version
-          xcodebuild -showsdks | grep -i -E "ios|simulator" || true
-          xcrun simctl list runtimes
-          xcrun simctl list devicetypes | grep -i iphone | tail -12
-          xcrun simctl list devices available | head -60
-          swift --version
-          which xcodegen brew bun || true
-          brew --version | head -1
+          REF="$REF_IN"
+          if [ -z "$REF" ]; then REF="$(tr -d '[:space:]' < runner/ios/REF)"; fi
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref"; exit 1; }
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         with:
           repository: manishonc/ariva
-          ref: claude/project-thread-qs6039
+          ref: ${{ steps.ref.outputs.ref }}
           token: ${{ secrets.ARIVA_SOURCE_TOKEN }}
           path: src
-          sparse-checkout: docs
-      - name: Source reachable
-        run: ls src | head
+          persist-credentials: false
+
+      - name: Build and test on the simulator
+        id: ci
+        working-directory: src
+        run: apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
+
+      - name: Publish results to the private repo
+        if: always()
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ secrets.ARIVA_SOURCE_TOKEN }}
+          OUTCOME: ${{ steps.ci.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          OUT="$RUNNER_TEMP/ios-out"
+          [ -d "$OUT" ] || { echo "no results to publish"; exit 0; }
+          tar -czf "$RUNNER_TEMP/ios-sim-results.tar.gz" -C "$OUT" .
+          SUMMARY="$(head -c 6000 "$OUT/summary.txt" 2>/dev/null || true)"
+          # Recreate: the tag follows the commit that was tested.
+          gh release delete ios-sim-latest --repo "$SOURCE_REPO" --yes --cleanup-tag 2>/dev/null || true
+          for i in 1 2 3; do
+            gh release create ios-sim-latest "$RUNNER_TEMP/ios-sim-results.tar.gz" --repo "$SOURCE_REPO" \
+              --target "$SHA" --title "Ariva iOS simulator run (latest)" --prerelease \
+              --notes "Simulator build and test of ${SHA::7}: **$OUTCOME**. [Run]($RUN_URL)
+
+          \`\`\`
+          $SUMMARY
+          \`\`\`" && break
+            echo "::warning::release create failed (attempt $i); retrying"
+            gh release delete ios-sim-latest --repo "$SOURCE_REPO" --yes --cleanup-tag 2>/dev/null || true
+            sleep $((i * 15))
+          done
