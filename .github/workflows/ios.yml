@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   probe:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - name: Runner facts
