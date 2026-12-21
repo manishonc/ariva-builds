@@ -39,7 +39,7 @@ Secret on the **monorepo** (`manishonc/prince-mono-repo`):
 |---|---|
 | `PRINCE_BUILDS_DISPATCH_TOKEN` | Fine-grained PAT on `manishonc/ariva-builds` only: **Contents: Read and write** (that is what `repository_dispatch` needs). Without it the trigger skips and you run builds by hand. |
 
-Optional repo variables here: `PRINCE_PLAY_TRACK` (default `alpha`, closed testing), `PRINCE_PLAY_STATUS` (default `draft`), `PRINCE_PLAY_LANG` (What's new language, default `en-US`; must be a language of the store listing), `PRINCE_VERSION_CODE_BASE` (default `100`), `PRINCE_FLUTTER_VERSION` (pin Flutter; empty = newest stable).
+Optional repo variables here: `PRINCE_PLAY_TRACK` (default `alpha`, closed testing), `PRINCE_PLAY_STATUS` (default `draft`), `PRINCE_PLAY_LANG` (What's new language, default `en-US`; must be a language of the store listing), `PRINCE_VERSION_CODE_BASE` (default `100`), `PRINCE_FLUTTER_VERSION` (Flutter version; default `3.47.9`, the newest that accepts the app's Gradle 8.14.3. Flutter 3.50 needs Gradle 9.3.1).
 
 ## Gotchas
 

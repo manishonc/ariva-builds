@@ -120,8 +120,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Empty = newest stable. Pin with the repo variable if a release breaks the build.
-          flutter-version: ${{ vars.PRINCE_FLUTTER_VERSION }}
+          # Pinned: Flutter 3.50 requires Gradle 9.3.1, and the app is on Gradle
+          # 8.14.3 / AGP 8.11.1 / KGP 2.2.20, which are exactly 3.47's minimums.
+          # pubspec.lock needs >= 3.44. Bump with the app's Gradle, or override
+          # with the PRINCE_FLUTTER_VERSION repo variable.
+          flutter-version: ${{ vars.PRINCE_FLUTTER_VERSION || '3.47.9' }}
           cache: true
 
       - name: Version
