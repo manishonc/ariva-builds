@@ -37,8 +37,9 @@ on:
       track:
         description: 'Play track to upload to (none = no Play upload)'
         type: choice
-        options: [internal, alpha, beta, production, none]
-        default: internal
+        # alpha = Closed testing in Play Console
+        options: [alpha, internal, beta, production, none]
+        default: alpha
       play_status:
         description: 'Play release status. Must be draft while the app is a Draft app in Play Console'
         type: choice
@@ -68,7 +69,7 @@ jobs:
       KIND: ${{ github.event.inputs.kind || github.event.client_payload.kind || 'latest' }}
       REF: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
       VERSION_IN: ${{ github.event.inputs.version || github.event.client_payload.version }}
-      TRACK: ${{ github.event.inputs.track || github.event.client_payload.track || vars.PRINCE_PLAY_TRACK || 'internal' }}
+      TRACK: ${{ github.event.inputs.track || github.event.client_payload.track || vars.PRINCE_PLAY_TRACK || 'alpha' }}
       PLAY_STATUS: ${{ github.event.inputs.play_status || github.event.client_payload.play_status || vars.PRINCE_PLAY_STATUS || 'draft' }}
       WHATS_NEW_IN: ${{ github.event.inputs.whats_new || github.event.client_payload.whats_new }}
       SOURCE_REPO: manishonc/prince-mono-repo
