@@ -1,0 +1,315 @@
+name: Prince Glow Android build
+
+# Builds the Prince Glow customer app (Flutter, apps/mobile-app) from the
+# private manishonc/prince-mono-repo, uploads it to Google Play with an
+# automatic "What's new", and publishes the APK + AAB as a release on the
+# PRIVATE monorepo. This repo is public only so runner minutes are free; it
+# holds no app code. See prince/README.md for setup.
+#
+#   kind=latest   rolling `android-latest` prerelease on the monorepo
+#   kind=release  versioned `android-v<version>` release on the monorepo
+#
+# "What's new" is built from the commits that touched apps/mobile-app since
+# the last build (the SHA in build-info.txt on android-latest), unless the
+# `whats_new` input gives the text. It goes to Play (500-char limit) and into
+# the private release notes. It is never printed here: this log is public.
+#
+# Signing: the release keystore committed in the monorepo
+# (apps/mobile-app/android/app), the same key every earlier build used, so the
+# AAB is accepted as an update by Play and the APK installs over old builds.
+#
+# Triggered by the monorepo on a push to main that touches apps/mobile-app
+# (repository_dispatch `prince-android-build`), or by hand (Run workflow).
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 'latest = rolling android-latest prerelease, release = versioned'
+        type: choice
+        options: [latest, release]
+        default: latest
+      ref:
+        description: 'Branch, tag or SHA of manishonc/prince-mono-repo to build'
+        default: main
+      version:
+        description: 'Release only: version name without v, e.g. 1.1.0 (latest uses pubspec)'
+        required: false
+      track:
+        description: 'Play track to upload to (none = no Play upload)'
+        type: choice
+        # alpha = Closed testing in Play Console
+        options: [alpha, internal, beta, production, none]
+        default: alpha
+      play_status:
+        description: 'Play release status. Must be draft while the app is a Draft app in Play Console'
+        type: choice
+        options: [draft, completed]
+        default: draft
+      whats_new:
+        description: "Optional: What's new text (max 500 chars). Empty = from commits"
+        required: false
+  repository_dispatch:
+    types: [prince-android-build]
+
+concurrency:
+  # One build at a time: versionCode comes from the run number and Play needs
+  # every upload's code to be higher than the last.
+  group: prince-android
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Inputs go through env + validation, never straight into shell text.
+      KIND: ${{ github.event.inputs.kind || github.event.client_payload.kind || 'latest' }}
+      REF: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
+      VERSION_IN: ${{ github.event.inputs.version || github.event.client_payload.version }}
+      TRACK: ${{ github.event.inputs.track || github.event.client_payload.track || vars.PRINCE_PLAY_TRACK || 'alpha' }}
+      PLAY_STATUS: ${{ github.event.inputs.play_status || github.event.client_payload.play_status || vars.PRINCE_PLAY_STATUS || 'draft' }}
+      WHATS_NEW_IN: ${{ github.event.inputs.whats_new || github.event.client_payload.whats_new }}
+      SOURCE_REPO: manishonc/prince-mono-repo
+      PACKAGE: com.princeglow.prince_glow_app
+      # Play "What's new" language; must be a language of the store listing.
+      PLAY_LANG: ${{ vars.PRINCE_PLAY_LANG || 'en-US' }}
+      # versionCode = base + run number. The field APKs and the first Play
+      # upload are 8, so anything over that works; raise the base if Play ever
+      # says a code was already used.
+      CODE_BASE: ${{ vars.PRINCE_VERSION_CODE_BASE || '100' }}
+    steps:
+      - name: Validate inputs
+        run: |
+          [[ "$KIND" =~ ^(latest|release)$ ]] || { echo "bad kind"; exit 1; }
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref"; exit 1; }
+          [[ "$TRACK" =~ ^(internal|alpha|beta|production|none)$ ]] || { echo "bad track"; exit 1; }
+          [[ "$PLAY_STATUS" =~ ^(draft|completed)$ ]] || { echo "bad play_status"; exit 1; }
+          [[ "$PLAY_LANG" =~ ^[a-z]{2,3}(-[A-Za-z0-9]+)?$ ]] || { echo "bad PRINCE_PLAY_LANG"; exit 1; }
+          [[ "$CODE_BASE" =~ ^[0-9]+$ ]] || { echo "bad PRINCE_VERSION_CODE_BASE"; exit 1; }
+          if [ "$KIND" = release ]; then
+            [[ "$VERSION_IN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version"; exit 1; }
+          fi
+          [ "${#WHATS_NEW_IN}" -le 500 ] || { echo "whats_new is over 500 characters"; exit 1; }
+
+      - name: Check out this runner repo (scripts only)
+        uses: actions/checkout@v4
+        with:
+          path: runner
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: manishonc/prince-mono-repo
+          ref: ${{ env.REF }}
+          token: ${{ secrets.PRINCE_SOURCE_TOKEN }}
+          path: src
+          # Full history, for the "What's new" commit range.
+          fetch-depth: 0
+          # Nothing here pushes; keep the token out of src/.git/config.
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # Empty = newest stable. Pin with the repo variable if a release breaks the build.
+          flutter-version: ${{ vars.PRINCE_FLUTTER_VERSION }}
+          cache: true
+
+      - name: Version
+        id: version
+        working-directory: src/apps/mobile-app
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          BASE="$(sed -n 's/^version:[[:space:]]*\([0-9.]*\).*/\1/p' pubspec.yaml)"
+          [[ "$BASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "could not read pubspec version"; exit 1; }
+          if [ "$KIND" = release ]; then NAME="$VERSION_IN"; else NAME="$BASE"; fi
+          CODE=$((CODE_BASE + GITHUB_RUN_NUMBER))
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Version $NAME ($CODE) from ${SHA::7}"
+
+      - name: What's new
+        # Written to files only; this public log shows the count, not the text.
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ secrets.PRINCE_SOURCE_TOKEN }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          mkdir -p ../whatsnew
+          PREV="$(gh release download android-latest --repo "$SOURCE_REPO" \
+            --pattern build-info.txt --output - 2>/dev/null | sed -n 's/^sha=//p' || true)"
+          if [[ "$PREV" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$PREV^{commit}" 2>/dev/null; then
+            RANGE="$PREV..$SHA"
+          else
+            RANGE="$SHA~20..$SHA"   # first build: the last 20 commits at most
+          fi
+          # Commit subjects that touched the app, cleaned up for people:
+          # drop "feat(mobile):"-style prefixes and "(#65)" PR numbers.
+          git log --no-merges --format=%s "$RANGE" -- apps/mobile-app 2>/dev/null \
+            | sed -E 's/^[a-z]+(\([^)]*\))?!?:[[:space:]]*//; s/[[:space:]]*\(#[0-9]+\)$//' \
+            | grep -viE '^(wip|chore|ci|docs|test|tests|refactor|style|bump)\b' \
+            | awk 'NF && !seen[$0]++ { print "• " toupper(substr($0,1,1)) substr($0,2) }' > ../whatsnew/all.txt || true
+          if [ -n "$WHATS_NEW_IN" ]; then
+            printf '%s\n' "$WHATS_NEW_IN" > ../whatsnew/play.txt
+          elif [ -s ../whatsnew/all.txt ]; then
+            # Whole lines only, within Play's 500-character limit.
+            awk 'BEGIN{n=0} { if (n + length($0) + 1 > 480) exit; print; n += length($0) + 1 }' ../whatsnew/all.txt > ../whatsnew/play.txt
+            [ -s ../whatsnew/play.txt ] || head -c 480 ../whatsnew/all.txt > ../whatsnew/play.txt
+          else
+            echo "Bug fixes and improvements." > ../whatsnew/play.txt
+          fi
+          mkdir -p ../whatsnew/play
+          cp ../whatsnew/play.txt "../whatsnew/play/whatsnew-$PLAY_LANG"
+          echo "range=$RANGE" > ../whatsnew/range.txt
+          echo "What's new: $(wc -l < ../whatsnew/all.txt) app change(s) since ${PREV::7}"
+
+      - name: Install
+        working-directory: src/apps/mobile-app
+        run: flutter pub get
+
+      - name: Build AAB (Play) and APK (side-loading)
+        working-directory: src/apps/mobile-app
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          # Production config, chosen at build time (see CLAUDE.md).
+          ARGS=(--release --build-name "$NAME" --build-number "$CODE" --dart-define-from-file=config/prod.json)
+          flutter build appbundle "${ARGS[@]}"
+          flutter build apk "${ARGS[@]}"
+          mkdir -p ../../../out
+          cp build/app/outputs/bundle/release/app-release.aab "../../../out/PrinceGlow-$NAME-$CODE.aab"
+          cp build/app/outputs/flutter-apk/app-release.apk "../../../out/PrinceGlow-$NAME-$CODE.apk"
+
+      - name: Check signature and version
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          cd out
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs "PrinceGlow-$NAME-$CODE.apk" 2>&1 \
+            | grep -E 'certificate (DN|SHA-256)' || { echo "::error::APK signature does not verify"; exit 1; }
+          "$BT/aapt2" dump badging "PrinceGlow-$NAME-$CODE.apk" | grep -E "^package:" || true
+          sha256sum PrinceGlow-* > SHA256SUMS.txt
+          printf 'sha=%s\nversion=%s\ncode=%s\n' "$SHA" "$NAME" "$CODE" > build-info.txt
+          ls -l
+
+      - name: Play upload set up?
+        id: play
+        if: env.TRACK != 'none'
+        env:
+          PLAY_JSON: ${{ secrets.PRINCE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then
+            echo "::warning title=Play upload skipped::PRINCE_PLAY_SERVICE_ACCOUNT_JSON is not set on this repo (see prince/README.md)."
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: r0adkll/upload-google-play@v1
+        if: steps.play.outputs.upload == 'true'
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PRINCE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE }}
+          releaseFiles: out/PrinceGlow-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}.aab
+          releaseName: ${{ steps.version.outputs.name }} (${{ steps.version.outputs.code }})
+          track: ${{ env.TRACK }}
+          status: ${{ env.PLAY_STATUS }}
+          whatsNewDirectory: whatsnew/play
+
+      - name: Mirror to R2 (fast download link)
+        # Signed 7-day links go into the PRIVATE release's notes only; the
+        # script masks them in this public log. Skips when R2 is not set up.
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET || 'ariva-builds' }}
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: runner/scripts/r2-mirror.sh prince "$NAME-$CODE" r2-notes.md "out/PrinceGlow-$NAME-$CODE.apk"
+
+      - name: Publish to the private monorepo
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ secrets.PRINCE_SOURCE_TOKEN }}
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+          SHA: ${{ steps.version.outputs.sha }}
+          PLAY_UPLOADED: ${{ steps.play.outputs.upload }}
+        run: |
+          create_release() {
+            local tag="$1" i
+            for i in 1 2 3; do
+              gh release create "$@" && return 0
+              echo "::warning::release create failed (attempt $i); retrying"
+              gh release delete "$tag" --repo "$SOURCE_REPO" --yes --cleanup-tag 2>/dev/null || true
+              sleep $((i * 15))
+            done
+            return 1
+          }
+          if [ "$PLAY_UPLOADED" = true ]; then
+            PLAY="Uploaded to Google Play, **$TRACK** track, status **$PLAY_STATUS**."
+            if [ "$PLAY_STATUS" = draft ]; then
+              PLAY="$PLAY Open Play Console → Testing → that track, and roll out the draft release."
+            fi
+          else
+            PLAY="Not uploaded to Google Play."
+          fi
+          {
+            echo "**Prince Glow $NAME (build $CODE)** from \`${SHA::7}\`. $PLAY"
+            echo
+            echo "### What's new (sent to Play)"
+            cat ../whatsnew/play.txt
+            if [ "$(wc -l < ../whatsnew/all.txt)" -gt "$(wc -l < ../whatsnew/play.txt)" ]; then
+              echo
+              echo "<details><summary>All app changes in this build</summary>"
+              echo
+              cat ../whatsnew/all.txt
+              echo
+              echo "</details>"
+            fi
+            echo
+            echo "Install: download the \`.apk\` on the phone and open it. It is signed with the release key, so it installs over earlier Prince Glow builds. The \`.aab\` is the Play upload."
+            if [ -s ../r2-notes.md ]; then echo; cat ../r2-notes.md; fi
+          } > ../notes.md
+          ASSETS=(../out/*.aab ../out/*.apk ../out/SHA256SUMS.txt ../out/build-info.txt)
+          if [ "$KIND" = release ]; then
+            create_release "android-v$NAME" "${ASSETS[@]}" --repo "$SOURCE_REPO" \
+              --target "$SHA" --title "Prince Glow Android $NAME" --notes-file ../notes.md
+          fi
+          # android-latest always follows the newest build (it also holds the
+          # SHA the next "What's new" starts from).
+          gh release delete android-latest --repo "$SOURCE_REPO" --yes --cleanup-tag || true
+          create_release android-latest "${ASSETS[@]}" --repo "$SOURCE_REPO" \
+            --target "$SHA" --title "Prince Glow Android (latest build)" --prerelease \
+            --notes-file ../notes.md
+
+      - name: Download link
+        # The links need GitHub sign-in (the monorepo is private), so they are
+        # safe to show in this public log.
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          APK_URL="https://github.com/$SOURCE_REPO/releases/download/android-latest/PrinceGlow-$NAME-$CODE.apk"
+          PAGE_URL="https://github.com/$SOURCE_REPO/releases/tag/android-latest"
+          echo "::notice title=Prince Glow $NAME ($CODE) ready::$PAGE_URL"
+          {
+            echo "## ⬇️ [Download PrinceGlow-$NAME-$CODE.apk]($APK_URL)"
+            echo
+            echo "Release page: [android-latest]($PAGE_URL) · Play track: **$TRACK** ($PLAY_STATUS)"
+          } >> "$GITHUB_STEP_SUMMARY"

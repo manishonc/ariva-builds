@@ -1,6 +1,6 @@
 # ariva-builds
 
-Public build runner for Ariva. It contains **no app code** — workflows check out the private `manishonc/ariva` repo with a token, build, and publish the results back to *that* repo's releases. It exists only because public repos get free GitHub-hosted runner minutes (private-repo macOS minutes bill at 10x).
+Public build runner for Ariva (and the Prince Glow Android app, see [`prince/README.md`](prince/README.md)). It contains **no app code** — workflows check out the private `manishonc/ariva` repo with a token, build, and publish the results back to *that* repo's releases. It exists only because public repos get free GitHub-hosted runner minutes (private-repo macOS minutes bill at 10x).
 
 It also builds the Docker images of VideoEngine (`manishonc/VideoEngine`, a separate private platform). Those workflows are `videoengine-*.yml` and push to a public GHCR package; see [`videoengine/README.md`](videoengine/README.md).
 
@@ -10,6 +10,7 @@ It also builds the Docker images of VideoEngine (`manishonc/VideoEngine`, a sepa
 | `android.yml` | Android APK of `apps/mobile` (Expo) → `android-latest` / `android-v*` | `repository_dispatch` `android-build` from the private repo, or Run workflow |
 | `messages.yml` | Ariva Messages APK (`apps/messaging/android`, native Kotlin SMS app) → `messages-latest` / `messages-v*` | `repository_dispatch` `messages-build` from the private repo, or Run workflow |
 | `ios.yml` | Native iOS app (`apps/ios`, SwiftUI): builds it and runs its tests on the iOS Simulator. Nothing is shipped; logs and screenshots go to the `ios-sim-latest` prerelease | `repository_dispatch` `ios-build` from the private repo, Run workflow, or a push to a `claude/**` branch that touches `ios/` |
+| `prince-android.yml` | **Prince Glow** customer app (Flutter, private `manishonc/prince-mono-repo`) → AAB to Google Play (closed testing) with automatic What's new, APK + AAB to the monorepo's `android-latest` / `android-v*` ([details](prince/README.md)) | `repository_dispatch` `prince-android-build` from the monorepo on a push to `main` touching `apps/mobile-app`, or Run workflow |
 | `videoengine-render.yml` | VideoEngine render worker image → public `ghcr.io/manishonc/videoengine-render` (`:main`, `:sha-*`) | `repository_dispatch` `videoengine-render-build` from VideoEngine, or Run workflow ([details](videoengine/README.md)) |
 | `videoengine-agent.yml` | VideoEngine studio agent image → public `ghcr.io/manishonc/videoengine-agent` (`:main`, `:sha-*`) | `repository_dispatch` `videoengine-agent-build` from VideoEngine, or Run workflow ([details](videoengine/README.md)) |
 
