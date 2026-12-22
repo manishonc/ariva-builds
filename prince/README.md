@@ -11,6 +11,8 @@
 5. Uploads the AAB to the chosen Play **track** (`alpha` = **Closed testing** by default) with the What's new text. Status is **`draft`** by default, because Play only accepts draft releases while the app itself is still a Draft app: open Play Console → Testing → the track and press roll out. Once the app is out of Draft, set the repo variable `PRINCE_PLAY_STATUS=completed` and uploads go live on their own.
 6. Publishes `PrinceGlow-<version>-<code>.apk` / `.aab`, `SHA256SUMS.txt` and `build-info.txt` to the monorepo's rolling `android-latest` prerelease (and `android-v<version>` for `kind=release`), with the What's new in the notes. Same R2 fast-download mirror as the Ariva builds, under `prince/`.
 
+With the default track (`alpha`), the same build is then added as a draft to every track in `PRINCE_PLAY_EXTRA_TRACKS` (default `Group testers`, the closed track for the princeglow-app Google Group), by `scripts/play-add-to-tracks.py`. Names match Play Console's, case-insensitively; a wrong name fails the run and lists the real ones. A build sent by hand to another track goes to that track only.
+
 | Track input | Play Console name |
 |---|---|
 | `internal` | Internal testing |
@@ -39,7 +41,7 @@ Secret on the **monorepo** (`manishonc/prince-mono-repo`):
 |---|---|
 | `PRINCE_BUILDS_DISPATCH_TOKEN` | Fine-grained PAT on `manishonc/ariva-builds` only: **Contents: Read and write** (that is what `repository_dispatch` needs). Without it the trigger skips and you run builds by hand. |
 
-Optional repo variables here: `PRINCE_PLAY_TRACK` (default `alpha`, closed testing), `PRINCE_PLAY_STATUS` (default `draft`), `PRINCE_PLAY_LANG` (What's new language, default `en-US`; must be a language of the store listing), `PRINCE_VERSION_CODE_BASE` (default `100`), `PRINCE_FLUTTER_VERSION` (Flutter version; default `3.47.9`, the newest that accepts the app's Gradle 8.14.3. Flutter 3.50 needs Gradle 9.3.1).
+Optional repo variables here: `PRINCE_PLAY_TRACK` (default `alpha`, closed testing), `PRINCE_PLAY_EXTRA_TRACKS` (comma-separated, default `Group testers`), `PRINCE_PLAY_STATUS` (default `draft`), `PRINCE_PLAY_LANG` (What's new language, default `en-US`; must be a language of the store listing), `PRINCE_VERSION_CODE_BASE` (default `100`), `PRINCE_FLUTTER_VERSION` (Flutter version; default `3.47.9`, the newest that accepts the app's Gradle 8.14.3. Flutter 3.50 needs Gradle 9.3.1).
 
 ## Gotchas
 
