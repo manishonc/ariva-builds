@@ -74,6 +74,9 @@ jobs:
       WHATS_NEW_IN: ${{ github.event.inputs.whats_new || github.event.client_payload.whats_new }}
       SOURCE_REPO: manishonc/prince-mono-repo
       PACKAGE: com.princeglow.prince_glow_app
+      # More tracks that get the same build, comma-separated Play Console names.
+      # Only with the default upload track (alpha); a hand-picked track goes alone.
+      EXTRA_TRACKS: ${{ (github.event.inputs.track || github.event.client_payload.track || vars.PRINCE_PLAY_TRACK || 'alpha') == 'alpha' && (vars.PRINCE_PLAY_EXTRA_TRACKS || 'Group testers') || '' }}
       # Play "What's new" language; must be a language of the store listing.
       PLAY_LANG: ${{ vars.PRINCE_PLAY_LANG || 'en-US' }}
       # versionCode = base + run number. The field APKs and the first Play
@@ -233,6 +236,19 @@ jobs:
           status: ${{ env.PLAY_STATUS }}
           whatsNewDirectory: whatsnew/play
 
+      - name: Add the build to the other testing tracks
+        # Same version code on more tracks (Play refuses a second upload of
+        # it). Default: the "Group testers" closed track next to Alpha.
+        if: steps.play.outputs.upload == 'true' && env.EXTRA_TRACKS != ''
+        env:
+          PLAY_JSON: ${{ secrets.PRINCE_PLAY_SERVICE_ACCOUNT_JSON }}
+          NAME: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check google-auth requests
+          python3 runner/scripts/play-add-to-tracks.py "$PACKAGE" "$CODE" "$NAME ($CODE)" \
+            "$PLAY_STATUS" "$PLAY_LANG" whatsnew/play.txt "$EXTRA_TRACKS"
+
       - name: Mirror to R2 (fast download link)
         # Signed 7-day links go into the PRIVATE release's notes only; the
         # script masks them in this public log. Skips when R2 is not set up.
@@ -265,7 +281,7 @@ jobs:
             return 1
           }
           if [ "$PLAY_UPLOADED" = true ]; then
-            PLAY="Uploaded to Google Play, **$TRACK** track, status **$PLAY_STATUS**."
+            PLAY="Uploaded to Google Play, **$TRACK** track${EXTRA_TRACKS:+ and **$EXTRA_TRACKS**}, status **$PLAY_STATUS**."
             if [ "$PLAY_STATUS" = draft ]; then
               PLAY="$PLAY Open Play Console → Testing → that track, and roll out the draft release."
             fi
