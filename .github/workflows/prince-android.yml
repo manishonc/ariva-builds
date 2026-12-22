@@ -225,8 +225,13 @@ jobs:
             echo "upload=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: r0adkll/upload-google-play@v1
+      - name: Upload to Google Play
+        id: upload
+        uses: r0adkll/upload-google-play@v1
         if: steps.play.outputs.upload == 'true'
+        # A refused upload (e.g. Play policy) must not cost the APK release
+        # below; the job is failed at the end instead.
+        continue-on-error: true
         with:
           serviceAccountJsonPlainText: ${{ secrets.PRINCE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ${{ env.PACKAGE }}
@@ -239,7 +244,7 @@ jobs:
       - name: Add the build to the other testing tracks
         # Same version code on more tracks (Play refuses a second upload of
         # it). Default: the "Group testers" closed track next to Alpha.
-        if: steps.play.outputs.upload == 'true' && env.EXTRA_TRACKS != ''
+        if: steps.upload.outcome == 'success' && env.EXTRA_TRACKS != ''
         env:
           PLAY_JSON: ${{ secrets.PRINCE_PLAY_SERVICE_ACCOUNT_JSON }}
           NAME: ${{ steps.version.outputs.name }}
@@ -268,7 +273,8 @@ jobs:
           NAME: ${{ steps.version.outputs.name }}
           CODE: ${{ steps.version.outputs.code }}
           SHA: ${{ steps.version.outputs.sha }}
-          PLAY_UPLOADED: ${{ steps.play.outputs.upload }}
+          PLAY_UPLOADED: ${{ steps.upload.outcome == 'success' }}
+          PLAY_REFUSED: ${{ steps.upload.outcome == 'failure' }}
         run: |
           create_release() {
             local tag="$1" i
@@ -285,6 +291,8 @@ jobs:
             if [ "$PLAY_STATUS" = draft ]; then
               PLAY="$PLAY Open Play Console → Testing → that track, and roll out the draft release."
             fi
+          elif [ "$PLAY_REFUSED" = true ]; then
+            PLAY="⚠️ **Google Play refused the upload** (see the workflow run). The APK below still works for side-loading."
           else
             PLAY="Not uploaded to Google Play."
           fi
@@ -332,3 +340,9 @@ jobs:
             echo
             echo "Release page: [android-latest]($PAGE_URL) · Play track: **$TRACK** ($PLAY_STATUS)"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail the run if Play refused the upload
+        if: steps.upload.outcome == 'failure'
+        run: |
+          echo "::error::Google Play refused the upload; the APK/AAB were still published to the monorepo's android-latest release. See the 'Upload to Google Play' step."
+          exit 1
