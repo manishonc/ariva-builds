@@ -1,4 +1,3 @@
-DemoUITests/testReorderAndEditAProject
-DemoUITests/testAddTasksInPlainWords
-ScreenshotUITests
-DarkScreenshotUITests
+ScreenshotUITests/testScreensInLight
+ScreenshotUITests/testScreensWithLargeText
+DarkScreenshotUITests/testScreensInDark
