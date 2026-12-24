@@ -1,9 +1,19 @@
+EndToEndUITests
+EndToEndFinanceUITests
+
+FinanceUITests/testKeepAReceipt
+FinanceUITests/testSplitAnExpense
+FinanceUITests/testPayACard
+FinanceUITests/testAddAnAccountWithMoneyInIt
+FinanceUITests/testRecordARepayment
+
 ScreenshotUITests/testMoneyInLight
 ScreenshotUITests/testInsightsInLight
-
-FinanceUITests
-
-ScreenshotUITests/testPlansInLight
 ScreenshotUITests/testCornersInLight
+DarkScreenshotUITests/testMoneyInDark
+DarkScreenshotUITests/testInsightsInDark
 
-EndToEndFinanceUITests
+ScreenshotUITests/testMoneyWithLargeText
+ScreenshotUITests/testInsightsWithLargeText
+ScreenshotUITests/testCornersWithLargeText
+ScreenshotUITests/testScreensWithLargeText
