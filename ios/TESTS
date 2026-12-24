@@ -1,0 +1,5 @@
+ScreenshotUITests/testSignInInLight
+ScreenshotUITests/testSignInWithLargeText
+DarkScreenshotUITests/testSignInInDark
+DemoUITests/testSignInScreenLeadsToSampleData
+EndToEndUITests
