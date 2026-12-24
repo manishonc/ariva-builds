@@ -10,9 +10,12 @@ name: Ariva iOS simulator build
 # or by a push to a claude/** or manish/** branch of this repo that touches ios/
 # (ios/REF names the branch or SHA of manishonc/ariva to build).
 #
-# A push to a branch adds its own file, ios-sim-results-<branch>.tar.gz, to the
-# ios-sim-latest prerelease, so branches tested side by side do not overwrite
-# each other. Every other run recreates that prerelease.
+# Everything together takes longer than one runner may work, so several share it.
+# Each adds its file to the ios-sim-latest prerelease: ios-sim-results-flows,
+# -light, -dark and -server for a whole run, ios-sim-results alone where one
+# runner is enough. A push to a branch puts the branch into the name, so that
+# branches tested side by side do not overwrite each other. Every other run also
+# writes the notes of the prerelease and moves its tag.
 on:
   workflow_dispatch:
     inputs:
@@ -35,12 +38,13 @@ permissions:
   contents: read
 
 jobs:
-  # Groups of tests in ios/TESTS, with an empty line between them, run side by
-  # side on a runner each. Every other mode is one run.
+  # Which runners work side by side. "full", "shots" and "e2e" have parts, which
+  # apps/ios/scripts/ci.sh knows by name. For "only" they are the groups of tests
+  # in ios/TESTS, with an empty line between them.
   plan:
     runs-on: ubuntu-latest
     outputs:
-      groups: ${{ steps.plan.outputs.groups }}
+      parts: ${{ steps.plan.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,19 +52,27 @@ jobs:
           persist-credentials: false
       - id: plan
         run: |
-          COUNT=1
-          if [ "$(tr -d '[:space:]' < ios/MODE 2>/dev/null || true)" = only ]; then
-            COUNT="$(awk -v RS= 'END { print NR }' ios/TESTS)"
-          fi
-          [[ "$COUNT" =~ ^[1-4]$ ]] || { echo "ios/TESTS holds $COUNT groups; it can hold 1 to 4"; exit 1; }
-          echo "groups=[$(seq -s, "$COUNT")]" >> "$GITHUB_OUTPUT"
+          case "$(tr -d '[:space:]' < ios/MODE 2>/dev/null || true)" in
+            kit | build) PARTS='[1]' ;;
+            shots) PARTS='["light","dark"]' ;;
+            e2e) PARTS='["flows","light","dark","server"]' ;;
+            only)
+              COUNT="$(awk -v RS= 'END { print NR }' ios/TESTS)"
+              [[ "$COUNT" =~ ^[1-4]$ ]] || { echo "ios/TESTS holds $COUNT groups; it can hold 1 to 4"; exit 1; }
+              PARTS="[$(seq -s, "$COUNT")]"
+              ;;
+            *) PARTS='["flows","light","dark"]' ;;
+          esac
+          echo "parts=$PARTS" >> "$GITHUB_OUTPUT"
 
   test:
     needs: plan
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
     # The Xcode 27 image (macOS 27, iOS 27 simulators). macos-latest is still macOS 26.
     runs-on: xcode-27
     timeout-minutes: 60
@@ -92,61 +104,77 @@ jobs:
           path: src
           persist-credentials: false
 
+      - id: sha
+        run: echo "sha=$(git -C src rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Build and test on the simulator
         id: ci
         working-directory: src
         env:
-          GROUP: ${{ matrix.group }}
+          PART: ${{ matrix.part }}
         run: |
           # ios/MODE: "full" (default), "kit" (unit tests only, no simulator), "build" (compiles the app and
           # its tests, nothing else), "shots" (builds the app and photographs every screen), "only" (runs the
           # UI tests named in ios/TESTS, to run again what failed) or "e2e" (full plus a throwaway server).
           MODE="$(tr -d '[:space:]' < ../runner/ios/MODE 2>/dev/null || true)"
           [[ "$MODE" =~ ^(full|kit|build|shots|only|e2e)$ ]] || MODE=full
-          TESTS="$(awk -v RS= -v n="$GROUP" 'NR == n' ../runner/ios/TESTS 2>/dev/null | tr -s '[:space:]' ' ' || true)"
-          [[ "$TESTS" =~ ^[A-Za-z0-9_/\ ]*$ ]] || { echo "bad test names"; exit 1; }
-          ARIVA_CI_MODE="$MODE" ARIVA_CI_TESTS="$TESTS" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
+          TESTS=""
+          if [ "$MODE" = only ]; then
+            TESTS="$(awk -v RS= -v n="$PART" 'NR == n' ../runner/ios/TESTS | tr -s '[:space:]' ' ')"
+            [[ "$TESTS" =~ ^[A-Za-z0-9_/\ ]*$ ]] || { echo "bad test names"; exit 1; }
+          fi
+          if [[ "$PART" =~ ^[0-9]$ ]]; then PART=""; fi
+          ARIVA_CI_MODE="$MODE" ARIVA_CI_PART="$PART" ARIVA_CI_TESTS="$TESTS" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
 
       - name: Publish results to the private repo
         if: always()
-        working-directory: src
         env:
           GH_TOKEN: ${{ secrets.ARIVA_SOURCE_TOKEN }}
-          OUTCOME: ${{ steps.ci.outcome }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          # Empty for the first group, so that a run without groups keeps its file name.
-          PART: ${{ matrix.group > 1 && format('-{0}', matrix.group) || '' }}
+          SHA: ${{ steps.sha.outputs.sha }}
+          SUFFIX: ${{ matrix.part != 1 && format('-{0}', matrix.part) || '' }}
         run: |
-          SHA="$(git rev-parse HEAD)"
           OUT="$RUNNER_TEMP/ios-out"
           [ -d "$OUT" ] || { echo "no results to publish"; exit 0; }
-          tar -czf "$RUNNER_TEMP/ios-sim-results.tar.gz" -C "$OUT" .
-          SUMMARY="$(head -c 6000 "$OUT/summary.txt" 2>/dev/null || true)"
+          NAME=ios-sim-results
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != main ]; then
-            # A branch run: replace this branch's file only, or this group's.
-            ASSET="$RUNNER_TEMP/ios-sim-results-$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')$PART.tar.gz"
-            cp "$RUNNER_TEMP/ios-sim-results.tar.gz" "$ASSET"
-            for i in 1 2 3; do
-              gh release upload ios-sim-latest "$ASSET" --repo "$SOURCE_REPO" --clobber && exit 0
-              echo "::warning::upload failed (attempt $i); retrying"
-              gh release view ios-sim-latest --repo "$SOURCE_REPO" > /dev/null 2>&1 \
-                || gh release create ios-sim-latest --repo "$SOURCE_REPO" --target "$SHA" --prerelease \
-                  --title "Ariva iOS simulator run (latest)" --notes "Results of branch runs." || true
-              sleep $((i * 10))
-            done
-            exit 1
+            NAME="$NAME-$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')"
           fi
-          # Recreate: the tag follows the commit that was tested.
-          gh release delete ios-sim-latest --repo "$SOURCE_REPO" --yes --cleanup-tag 2>/dev/null || true
+          ASSET="$RUNNER_TEMP/$NAME$SUFFIX.tar.gz"
+          tar -czf "$ASSET" -C "$OUT" .
           for i in 1 2 3; do
-            gh release create ios-sim-latest "$RUNNER_TEMP/ios-sim-results.tar.gz" --repo "$SOURCE_REPO" \
-              --target "$SHA" --title "Ariva iOS simulator run (latest)" --prerelease \
-              --notes "Simulator build and test of ${SHA::7}: **$OUTCOME**. [Run]($RUN_URL)
-
-          \`\`\`
-          $SUMMARY
-          \`\`\`" && break
-            echo "::warning::release create failed (attempt $i); retrying"
-            gh release delete ios-sim-latest --repo "$SOURCE_REPO" --yes --cleanup-tag 2>/dev/null || true
-            sleep $((i * 15))
+            gh release upload ios-sim-latest "$ASSET" --repo "$SOURCE_REPO" --clobber && exit 0
+            echo "::warning::upload failed (attempt $i); retrying"
+            gh release view ios-sim-latest --repo "$SOURCE_REPO" > /dev/null 2>&1 \
+              || gh release create ios-sim-latest --repo "$SOURCE_REPO" --target "$SHA" --prerelease \
+                --title "Ariva iOS simulator run (latest)" --notes "Results of the iOS simulator runs." || true
+            sleep $((i * 10))
           done
+          exit 1
+
+  # The prerelease says what its files show, and its tag follows the commit that
+  # was tested. A branch run leaves both alone.
+  report:
+    needs: [plan, test]
+    if: ${{ !cancelled() && needs.test.outputs.sha != '' && !(github.event_name == 'push' && github.ref_name != 'main') }}
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_REPO: manishonc/ariva
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.ARIVA_SOURCE_TOKEN }}
+          OUTCOME: ${{ needs.test.result }}
+          SHA: ${{ needs.test.outputs.sha }}
+          PARTS: ${{ needs.plan.outputs.parts }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cd "$(mktemp -d)"
+          {
+            printf 'Simulator build and test of %s: **%s**. [Run](%s)\n' "${SHA::7}" "$OUTCOME" "$RUN_URL"
+            for PART in $(jq -r '.[]' <<< "$PARTS"); do
+              FILE="ios-sim-results$([ "$PART" = 1 ] || printf -- '-%s' "$PART").tar.gz"
+              gh release download ios-sim-latest --repo "$SOURCE_REPO" --pattern "$FILE" 2> /dev/null || continue
+              printf '\n%s\n\n```\n%s\n```\n' "$FILE" "$(tar -xOzf "$FILE" ./summary.txt 2> /dev/null | head -c 6000)"
+            done
+          } > notes.md
+          gh api -X PATCH "repos/$SOURCE_REPO/git/refs/tags/ios-sim-latest" -f sha="$SHA" -F force=true > /dev/null
+          gh release edit ios-sim-latest --repo "$SOURCE_REPO" --notes-file notes.md > /dev/null
