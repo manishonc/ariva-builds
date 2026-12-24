@@ -72,11 +72,13 @@ jobs:
         working-directory: src
         run: |
           # ios/MODE: "full" (default), "kit" (unit tests only, no simulator), "build" (compiles the app and
-          # its tests, nothing else), "shots" (builds the app and photographs every screen) or "e2e" (full
-          # plus a throwaway server).
+          # its tests, nothing else), "shots" (builds the app and photographs every screen), "only" (runs the
+          # UI tests named in ios/TESTS, to run again what failed) or "e2e" (full plus a throwaway server).
           MODE="$(tr -d '[:space:]' < ../runner/ios/MODE 2>/dev/null || true)"
-          [[ "$MODE" =~ ^(full|kit|build|shots|e2e)$ ]] || MODE=full
-          ARIVA_CI_MODE="$MODE" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
+          [[ "$MODE" =~ ^(full|kit|build|shots|only|e2e)$ ]] || MODE=full
+          TESTS="$(tr -s '[:space:]' ' ' < ../runner/ios/TESTS 2>/dev/null || true)"
+          [[ "$TESTS" =~ ^[A-Za-z0-9_/\ ]*$ ]] || { echo "bad test names"; exit 1; }
+          ARIVA_CI_MODE="$MODE" ARIVA_CI_TESTS="$TESTS" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
 
       - name: Publish results to the private repo
         if: always()
