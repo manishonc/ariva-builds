@@ -7,8 +7,12 @@ name: Ariva iOS simulator build
 # here: this log only shows step names and pass/fail.
 #
 # Triggered by the private repo (repository_dispatch), by hand (Run workflow),
-# or by a push to a claude/** branch of this repo that touches ios/ (ios/REF
-# names the branch or SHA of manishonc/ariva to build).
+# or by a push to a claude/** or manish/** branch of this repo that touches ios/
+# (ios/REF names the branch or SHA of manishonc/ariva to build).
+#
+# A push to a branch adds its own file, ios-sim-results-<branch>.tar.gz, to the
+# ios-sim-latest prerelease, so branches tested side by side do not overwrite
+# each other. Every other run recreates that prerelease.
 on:
   workflow_dispatch:
     inputs:
@@ -18,7 +22,7 @@ on:
   repository_dispatch:
     types: [ios-build]
   push:
-    branches: ['claude/**']
+    branches: ['claude/**', 'manish/**']
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
@@ -67,9 +71,10 @@ jobs:
         id: ci
         working-directory: src
         run: |
-          # ios/MODE: "full" (default), "kit" (unit tests only, no simulator) or "e2e" (full plus a throwaway server).
+          # ios/MODE: "full" (default), "kit" (unit tests only, no simulator), "shots" (builds the app and
+          # photographs every screen, nothing else) or "e2e" (full plus a throwaway server).
           MODE="$(tr -d '[:space:]' < ../runner/ios/MODE 2>/dev/null || true)"
-          [[ "$MODE" =~ ^(full|kit|e2e)$ ]] || MODE=full
+          [[ "$MODE" =~ ^(full|kit|shots|e2e)$ ]] || MODE=full
           ARIVA_CI_MODE="$MODE" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
 
       - name: Publish results to the private repo
@@ -85,6 +90,20 @@ jobs:
           [ -d "$OUT" ] || { echo "no results to publish"; exit 0; }
           tar -czf "$RUNNER_TEMP/ios-sim-results.tar.gz" -C "$OUT" .
           SUMMARY="$(head -c 6000 "$OUT/summary.txt" 2>/dev/null || true)"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != main ]; then
+            # A branch run: replace this branch's file only.
+            ASSET="$RUNNER_TEMP/ios-sim-results-$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-').tar.gz"
+            cp "$RUNNER_TEMP/ios-sim-results.tar.gz" "$ASSET"
+            for i in 1 2 3; do
+              gh release upload ios-sim-latest "$ASSET" --repo "$SOURCE_REPO" --clobber && exit 0
+              echo "::warning::upload failed (attempt $i); retrying"
+              gh release view ios-sim-latest --repo "$SOURCE_REPO" > /dev/null 2>&1 \
+                || gh release create ios-sim-latest --repo "$SOURCE_REPO" --target "$SHA" --prerelease \
+                  --title "Ariva iOS simulator run (latest)" --notes "Results of branch runs." || true
+              sleep $((i * 10))
+            done
+            exit 1
+          fi
           # Recreate: the tag follows the commit that was tested.
           gh release delete ios-sim-latest --repo "$SOURCE_REPO" --yes --cleanup-tag 2>/dev/null || true
           for i in 1 2 3; do
