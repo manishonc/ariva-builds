@@ -1,5 +1,2 @@
-ScreenshotUITests/testSignInInLight
-ScreenshotUITests/testSignInWithLargeText
+DemoUITests/testCreateAProjectAndMoveATaskOnTheBoard
 DarkScreenshotUITests/testSignInInDark
-DemoUITests/testSignInScreenLeadsToSampleData
-EndToEndUITests
