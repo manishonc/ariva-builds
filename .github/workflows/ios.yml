@@ -35,7 +35,32 @@ permissions:
   contents: read
 
 jobs:
+  # Groups of tests in ios/TESTS, with an empty line between them, run side by
+  # side on a runner each. Every other mode is one run.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ios
+          persist-credentials: false
+      - id: plan
+        run: |
+          COUNT=1
+          if [ "$(tr -d '[:space:]' < ios/MODE 2>/dev/null || true)" = only ]; then
+            COUNT="$(awk -v RS= 'END { print NR }' ios/TESTS)"
+          fi
+          [[ "$COUNT" =~ ^[1-4]$ ]] || { echo "ios/TESTS holds $COUNT groups; it can hold 1 to 4"; exit 1; }
+          echo "groups=[$(seq -s, "$COUNT")]" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
     # The Xcode 27 image (macOS 27, iOS 27 simulators). macos-latest is still macOS 26.
     runs-on: xcode-27
     timeout-minutes: 60
@@ -70,13 +95,15 @@ jobs:
       - name: Build and test on the simulator
         id: ci
         working-directory: src
+        env:
+          GROUP: ${{ matrix.group }}
         run: |
           # ios/MODE: "full" (default), "kit" (unit tests only, no simulator), "build" (compiles the app and
           # its tests, nothing else), "shots" (builds the app and photographs every screen), "only" (runs the
           # UI tests named in ios/TESTS, to run again what failed) or "e2e" (full plus a throwaway server).
           MODE="$(tr -d '[:space:]' < ../runner/ios/MODE 2>/dev/null || true)"
           [[ "$MODE" =~ ^(full|kit|build|shots|only|e2e)$ ]] || MODE=full
-          TESTS="$(tr -s '[:space:]' ' ' < ../runner/ios/TESTS 2>/dev/null || true)"
+          TESTS="$(awk -v RS= -v n="$GROUP" 'NR == n' ../runner/ios/TESTS 2>/dev/null | tr -s '[:space:]' ' ' || true)"
           [[ "$TESTS" =~ ^[A-Za-z0-9_/\ ]*$ ]] || { echo "bad test names"; exit 1; }
           ARIVA_CI_MODE="$MODE" ARIVA_CI_TESTS="$TESTS" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
 
@@ -87,6 +114,8 @@ jobs:
           GH_TOKEN: ${{ secrets.ARIVA_SOURCE_TOKEN }}
           OUTCOME: ${{ steps.ci.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # Empty for the first group, so that a run without groups keeps its file name.
+          PART: ${{ matrix.group > 1 && format('-{0}', matrix.group) || '' }}
         run: |
           SHA="$(git rev-parse HEAD)"
           OUT="$RUNNER_TEMP/ios-out"
@@ -94,8 +123,8 @@ jobs:
           tar -czf "$RUNNER_TEMP/ios-sim-results.tar.gz" -C "$OUT" .
           SUMMARY="$(head -c 6000 "$OUT/summary.txt" 2>/dev/null || true)"
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != main ]; then
-            # A branch run: replace this branch's file only.
-            ASSET="$RUNNER_TEMP/ios-sim-results-$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-').tar.gz"
+            # A branch run: replace this branch's file only, or this group's.
+            ASSET="$RUNNER_TEMP/ios-sim-results-$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')$PART.tar.gz"
             cp "$RUNNER_TEMP/ios-sim-results.tar.gz" "$ASSET"
             for i in 1 2 3; do
               gh release upload ios-sim-latest "$ASSET" --repo "$SOURCE_REPO" --clobber && exit 0
