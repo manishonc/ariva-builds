@@ -1,3 +1,9 @@
 ScreenshotUITests/testMoneyInLight
-ScreenshotUITests/testPlansInLight
 ScreenshotUITests/testInsightsInLight
+
+FinanceUITests
+
+ScreenshotUITests/testPlansInLight
+ScreenshotUITests/testCornersInLight
+
+EndToEndFinanceUITests
