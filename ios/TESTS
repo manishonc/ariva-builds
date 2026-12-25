@@ -17,6 +17,13 @@ ScreenshotUITests/testPeopleInLight
 ScreenshotUITests/testCirclesInLight
 DarkScreenshotUITests/testPeopleInDark
 DarkScreenshotUITests/testCirclesInDark
+FinanceUITests/testAddAnExpense
+FinanceUITests/testSplitAnExpense
+FinanceUITests/testEditAndDeleteATransaction
+FinanceUITests/testAddAnAccountWithMoneyInIt
+FinanceUITests/testSaveTowardsAGoal
+FinanceUITests/testRecordARepayment
+FinanceUITests/testAPurchaseKeepsTheExpenseItBecame
 
 ScreenshotUITests/testPeopleWithLargeText
 ScreenshotUITests/testCirclesWithLargeText
@@ -24,6 +31,7 @@ ScreenshotUITests/testScreensWithLargeText
 ScreenshotUITests/testPlansWithLargeText
 DemoUITests/testEditATask
 DemoUITests/testReorderAndEditAProject
+DemoUITests/testCreateAProjectAndMoveATaskOnTheBoard
 
 EndToEndPeopleUITests
 EndToEndUITests
