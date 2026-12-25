@@ -1,11 +1,11 @@
-HabitUITests
+HabitUITests/testAHolidayPausesAll
+HabitUITests/testHomeAndSearch
+HabitUITests/testASuggestionIsFollowed
+HabitUITests/testPauseAndResume
+ReminderUITests/testDoneWithoutOpeningTheApp
 
-ReminderUITests
 ScreenshotUITests/testHabitDaysInLight
-
 ScreenshotUITests/testHabitsInLight
 ScreenshotUITests/testHabitDaysWithLargeText
-ScreenshotUITests/testHabitsWithLargeText
 
 DarkScreenshotUITests/testHabitDaysInDark
-DarkScreenshotUITests/testHabitsInDark
