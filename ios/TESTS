@@ -1,1 +1,11 @@
+HabitUITests
+
 ReminderUITests
+ScreenshotUITests/testHabitDaysInLight
+
+ScreenshotUITests/testHabitsInLight
+ScreenshotUITests/testHabitDaysWithLargeText
+ScreenshotUITests/testHabitsWithLargeText
+
+DarkScreenshotUITests/testHabitDaysInDark
+DarkScreenshotUITests/testHabitsInDark
