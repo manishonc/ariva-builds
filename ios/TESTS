@@ -1,3 +1,21 @@
-JourneyUITests
+JourneyMemoryUITests
+JourneyMoneyUITests
+JourneyUITests/testTheTrainThatLeavesNext
+JourneyUITests/testACopyThatEndsBeforeTheTrip
+FinanceUITests/testKeepAReceipt
 
-JourneyBookingUITests
+JourneyPlaceUITests
+ReminderUITests
+HabitUITests
+
+ScreenshotUITests/testTripsInLight
+ScreenshotUITests/testBookingsInLight
+ScreenshotUITests/testPlacesInLight
+ScreenshotUITests/testMemoriesInLight
+ScreenshotUITests/testTravellingInLight
+
+ScreenshotUITests/testTripsWithLargeText
+ScreenshotUITests/testBookingsWithLargeText
+ScreenshotUITests/testPlacesWithLargeText
+ScreenshotUITests/testMemoriesWithLargeText
+ScreenshotUITests/testTravellingWithLargeText
