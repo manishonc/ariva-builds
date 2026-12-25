@@ -1,1 +1,12 @@
-DarkTrialUITests/testAKeyboardThatWasOnlyAnnounced
+HealthUITests/testNoRoomStaysForAKeyboardThatHasGone
+HealthUITests/testWriteDownAWeight
+HealthUITests/testShopFromAList
+HealthUITests/testDoAWorkout
+HealthUITests/testHealthOnHomeAndInSearch
+HealthUITests/testMakeARoutine
+FinanceUITests/testFinanceOnHomeAndInSearch
+DemoUITests
+
+DarkScreenshotUITests/testHealthDayInDark
+DarkScreenshotUITests/testHealthCareInDark
+DarkScreenshotUITests/testScreensInDark
