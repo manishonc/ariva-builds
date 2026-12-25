@@ -1,8 +1,14 @@
-HabitUITests
+HabitUITests/testASuggestionIsFollowed
+HabitUITests/testChangeAHabitWhereItStands
+HabitUITests/testWriteAboutADay
+HabitUITests/testAnIdeaFillsTheForm
+HabitUITests/testBringBackWhatWasPutAway
+HabitUITests/testTickAHabitAndTakeItBack
+FinanceUITests/testEditAndDeleteATransaction
 
 ReminderUITests
-ScreenshotUITests/testHabitDaysInLight
 
+ScreenshotUITests/testHabitDaysInLight
 ScreenshotUITests/testHabitsInLight
 ScreenshotUITests/testHabitDaysWithLargeText
 ScreenshotUITests/testHabitsWithLargeText

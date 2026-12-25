@@ -12,10 +12,10 @@ name: Ariva iOS simulator build
 #
 # Everything together takes longer than one runner may work, so several share it.
 # Each adds its file to the ios-sim-latest prerelease: ios-sim-results-flows,
-# -light, -dark and -server for a whole run, ios-sim-results alone where one
-# runner is enough. A push to a branch puts the branch into the name, so that
-# branches tested side by side do not overwrite each other. Every other run also
-# writes the notes of the prerelease and moves its tag.
+# -modules, -light, -dark and -server for a whole run, ios-sim-results alone
+# where one runner is enough. A push to a branch puts the branch into the name,
+# so that branches tested side by side do not overwrite each other. Every other
+# run also writes the notes of the prerelease and moves its tag.
 on:
   workflow_dispatch:
     inputs:
@@ -55,13 +55,13 @@ jobs:
           case "$(tr -d '[:space:]' < ios/MODE 2>/dev/null || true)" in
             kit | build) PARTS='[1]' ;;
             shots) PARTS='["light","dark"]' ;;
-            e2e) PARTS='["flows","light","dark","server"]' ;;
+            e2e) PARTS='["flows","modules","light","dark","server"]' ;;
             only)
               COUNT="$(awk -v RS= 'END { print NR }' ios/TESTS)"
               [[ "$COUNT" =~ ^[1-4]$ ]] || { echo "ios/TESTS holds $COUNT groups; it can hold 1 to 4"; exit 1; }
               PARTS="[$(seq -s, "$COUNT")]"
               ;;
-            *) PARTS='["flows","light","dark"]' ;;
+            *) PARTS='["flows","modules","light","dark"]' ;;
           esac
           echo "parts=$PARTS" >> "$GITHUB_OUTPUT"
 
@@ -112,6 +112,7 @@ jobs:
         working-directory: src
         env:
           PART: ${{ matrix.part }}
+          PARTS: ${{ needs.plan.outputs.parts }}
         run: |
           # ios/MODE: "full" (default), "kit" (unit tests only, no simulator), "build" (compiles the app and
           # its tests, nothing else), "shots" (builds the app and photographs every screen), "only" (runs the
@@ -124,7 +125,8 @@ jobs:
             [[ "$TESTS" =~ ^[A-Za-z0-9_/\ ]*$ ]] || { echo "bad test names"; exit 1; }
           fi
           if [[ "$PART" =~ ^[0-9]$ ]]; then PART=""; fi
-          ARIVA_CI_MODE="$MODE" ARIVA_CI_PART="$PART" ARIVA_CI_TESTS="$TESTS" apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
+          ARIVA_CI_MODE="$MODE" ARIVA_CI_PART="$PART" ARIVA_CI_PARTS="$PARTS" ARIVA_CI_TESTS="$TESTS" \
+            apps/ios/scripts/ci.sh "$RUNNER_TEMP/ios-out"
 
       - name: Publish results to the private repo
         if: always()
