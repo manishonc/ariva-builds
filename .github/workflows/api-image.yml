@@ -152,7 +152,7 @@ jobs:
             || { echo "::error::The image cannot render an email"; exit 1; }
           echo "An email can be rendered."
 
-          SIZE="$(docker buildx imagetools inspect --raw "$IMG" | jq '[.layers[].size] | add / 1e6 | round')"
+          SIZE="$(docker buildx imagetools inspect --raw "$IMG" | jq '[.layers[]?.size] | (add // 0) / 1e6 | round')"
           echo "Built and tried \`sha-$SHA\`: $SIZE MB to download." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Make it the live version
