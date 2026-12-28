@@ -12,10 +12,10 @@ name: Ariva iOS simulator build
 #
 # Everything together takes longer than one runner may work, so several share it.
 # Each adds its file to the ios-sim-latest prerelease: ios-sim-results-flows,
-# -modules, -light, -dark and -server for a whole run, ios-sim-results alone
-# where one runner is enough. A push to a branch puts the branch into the name,
-# so that branches tested side by side do not overwrite each other. Every other
-# run also writes the notes of the prerelease and moves its tag.
+# -modules, -PeopleUITests, -light, -large, -dark and -server for a whole run,
+# ios-sim-results alone where one runner is enough. A push to a branch puts the
+# branch into the name, so that branches tested side by side do not overwrite each
+# other. Every other run also writes the notes of the prerelease and moves its tag.
 on:
   workflow_dispatch:
     inputs:
@@ -54,14 +54,14 @@ jobs:
         run: |
           case "$(tr -d '[:space:]' < ios/MODE 2>/dev/null || true)" in
             kit | build) PARTS='[1]' ;;
-            shots) PARTS='["light","dark"]' ;;
-            e2e) PARTS='["flows","modules","light","dark","server"]' ;;
+            shots) PARTS='["light","large","dark"]' ;;
+            e2e) PARTS='["light","modules","server","flows","dark","large","PeopleUITests"]' ;;
             only)
               COUNT="$(awk -v RS= 'END { print NR }' ios/TESTS)"
               [[ "$COUNT" =~ ^[1-4]$ ]] || { echo "ios/TESTS holds $COUNT groups; it can hold 1 to 4"; exit 1; }
               PARTS="[$(seq -s, "$COUNT")]"
               ;;
-            *) PARTS='["flows","modules","light","dark"]' ;;
+            *) PARTS='["light","modules","flows","dark","large","PeopleUITests"]' ;;
           esac
           echo "parts=$PARTS" >> "$GITHUB_OUTPUT"
 
@@ -75,7 +75,8 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
     # The Xcode 27 image (macOS 27, iOS 27 simulators). macos-latest is still macOS 26.
     runs-on: xcode-27
-    timeout-minutes: 60
+    # The photographs of all modules in light take the longest.
+    timeout-minutes: 90
     env:
       # Inputs go through env + validation, never straight into shell text.
       REF_IN: ${{ github.event.inputs.ref || github.event.client_payload.ref }}
