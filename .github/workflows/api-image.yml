@@ -51,7 +51,7 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
-          [ -n "$GHCR_TOKEN" ] || { echo "::error::The secret GHCR_TOKEN is missing (api/README.md, Setup)"; exit 1; }
+          [ -n "$GHCR_TOKEN" ] || { echo "::error::The secret GHCR_TOKEN is missing. Add it under Settings, Secrets and variables, Actions (api/README.md, Setup)"; exit 1; }
 
       - name: Read api/REF
         if: github.event_name == 'push'
