@@ -125,6 +125,8 @@ jobs:
           if [ "$MODE" = only ]; then
             TESTS="$(awk -v RS= -v n="$PART" 'NR == n' ../runner/ios/TESTS | tr -s '[:space:]' ' ')"
             [[ "$TESTS" =~ ^[A-Za-z0-9_/\ ]*$ ]] || { echo "bad test names"; exit 1; }
+            # A group can also be the word "kit", for the unit tests.
+            if [ "${TESTS% }" = kit ]; then MODE=kit TESTS=""; fi
           fi
           if [[ "$PART" =~ ^[0-9]$ ]]; then PART=""; fi
           ARIVA_CI_MODE="$MODE" ARIVA_CI_PART="$PART" ARIVA_CI_PARTS="$PARTS" ARIVA_CI_TESTS="$TESTS" \

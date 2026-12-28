@@ -1,5 +1,5 @@
+kit
+
 EndToEndJourneyUITests
 
-HealthUITests/testLookAfterSomebodyElse JourneyMoneyUITests/testPaymentsOfFinance JourneyMemoryUITests
-
-JourneyPlaceUITests JourneyBookingUITests
+ReminderUITests/testDoneOnTheReminderOfAFollowUp PeopleUITests/testAMemoryWithAPhoto
