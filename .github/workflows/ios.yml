@@ -75,7 +75,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
     # The Xcode 27 image (macOS 27, iOS 27 simulators). macos-latest is still macOS 26.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       # Inputs go through env + validation, never straight into shell text.
       REF_IN: ${{ github.event.inputs.ref || github.event.client_payload.ref }}
