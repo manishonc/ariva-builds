@@ -1,0 +1,167 @@
+name: Ariva API image build
+
+# Builds the image of the Ariva API (apps/api/deployment/Dockerfile) from the
+# private manishonc/ariva repo, tries it out, pushes it to the PRIVATE package
+# ghcr.io/manishonc/ariva-api, then asks Dokploy to redeploy ariva-api, which
+# only pulls it. See api/README.md.
+#
+# This repo and its logs are public, the API's code is not:
+#   - the package must stay private, and every run checks that before it pushes;
+#   - the build's own output goes to a file on the runner, never to the log;
+#   - no actions/cache and no artifacts here. The layer cache sits in the
+#     private package. (docker/build-push-action is not used because it attaches
+#     a build record to the run, which anyone could download.)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or SHA of manishonc/ariva. Only "main" is deployed, anything else is built and tried out'
+        default: main
+  repository_dispatch:
+    types: [api-image-build]
+  # Try a branch of ariva: put its name into api/REF and push. Never deployed.
+  push:
+    branches: ['claude/**', 'manish/**']
+    paths:
+      - 'api/REF'
+      - '.github/workflows/api-image.yml'
+
+concurrency:
+  group: api-image-${{ github.event_name == 'push' && github.ref_name || github.event.inputs.ref || 'main' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest # x86-64, the same as the server
+    timeout-minutes: 30
+    env:
+      # Inputs go through env + validation, never straight into shell text.
+      REF: ${{ github.event.inputs.ref || github.event.client_payload.ref }}
+      LIVE: ${{ github.event_name == 'repository_dispatch' || github.event.inputs.ref == 'main' }}
+      PACKAGE: manishonc/ariva-api
+      IMAGE: ghcr.io/manishonc/ariva-api
+    steps:
+      - name: Read api/REF
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "REF=$(gh api "repos/$GITHUB_REPOSITORY/contents/api/REF?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' | tr -d '[:space:]')" >> "$GITHUB_ENV"
+
+      - name: Validate inputs
+        run: '[[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "bad ref"; exit 1; }'
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: manishonc/ariva
+          ref: ${{ env.REF }}
+          token: ${{ secrets.ARIVA_SOURCE_TOKEN }}
+          path: src
+          # Nothing here pushes; keep the token out of src/.git/config.
+          persist-credentials: false
+
+      - name: Read commit
+        run: echo "SHA=$(git -C src rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Check that the package is private
+        # An empty image goes first, so that there is something to ask for, also
+        # on the very first run. Then ask for it the way a stranger would.
+        run: |
+          mkdir empty && echo 'ariva-api: visibility check' > empty/note
+          printf 'FROM scratch\nCOPY note /note\n' > empty/Dockerfile
+          docker buildx build --quiet --provenance=false --push -t "$IMAGE:visibility-check" empty > /dev/null
+          TOKEN="$(curl -sS "https://ghcr.io/token?service=ghcr.io&scope=repository:$PACKAGE:pull" | jq -r '.token // empty')"
+          CODE="$(curl -sS -o /dev/null -w '%{http_code}' ${TOKEN:+-H "Authorization: Bearer $TOKEN"} \
+            -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/$PACKAGE/manifests/visibility-check")"
+          echo "A stranger who asks for the image gets $CODE."
+          case "$CODE" in
+            401|403|404) ;;
+            *) echo "::error::$IMAGE is not private (or could not be checked). Nothing was built."; exit 1 ;;
+          esac
+
+      - name: Build and push
+        run: |
+          if ! docker buildx build src \
+            --file src/apps/api/deployment/Dockerfile \
+            --platform linux/amd64 \
+            --provenance=false \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --cache-from "type=registry,ref=$IMAGE:buildcache" \
+            --cache-to "type=registry,ref=$IMAGE:buildcache,mode=max,image-manifest=true,oci-mediatypes=true" \
+            --tag "$IMAGE:sha-$SHA" \
+            --push --progress plain > "$RUNNER_TEMP/build.log" 2>&1
+          then
+            # The step that failed, without what it printed.
+            grep -oE '^ERROR: failed to (build|solve): [^:]*' "$RUNNER_TEMP/build.log" || true
+            echo "::error::The image build failed. Its output is not shown, because this log is public: run the same build in a checkout."
+            exit 1
+          fi
+
+      - name: Try the image
+        # The image just pushed, as the server will pull it, with no network and
+        # no database. Only pass or fail is shown.
+        run: |
+          IMG="$IMAGE:sha-$SHA"
+          docker pull --quiet "$IMG" > /dev/null
+
+          if [ -n "$(docker run --rm --network none "$IMG" find /app -name '.env*' -not -path '*/node_modules/*')" ]; then
+            echo "::error::There is an .env file in the image"; exit 1
+          fi
+          echo "No .env file in the image."
+
+          # Starts, and answers its health check.
+          docker run -d --name api --network none \
+            -e DATABASE_URL=postgres://x:x@127.0.0.1:1/x -e BETTER_AUTH_SECRET=only-for-this-check-0123456789abcdef \
+            -e BETTER_AUTH_URL=http://localhost:3001 -e WEB_URL=http://localhost:3000 "$IMG" > /dev/null
+          for _ in $(seq 1 30); do
+            docker exec api bun -e "process.exit((await fetch('http://localhost:3001/health')).ok ? 0 : 1)" > /dev/null 2>&1 && UP=1 && break
+            sleep 1
+          done
+          docker rm -f api > /dev/null
+          [ -n "$UP" ] || { echo "::error::The API does not start in this image"; exit 1; }
+          echo "The API starts and /health answers."
+
+          # Emails are rendered with react-dom, which is only loaded when one is
+          # sent: a missing or mismatched copy shows nowhere else.
+          printf '%s\n' \
+            "import { render, Html } from '/app/packages/email/node_modules/@react-email/components'" \
+            "import { createElement } from '/app/packages/email/node_modules/react'" \
+            "if (!(await render(createElement(Html, null, 'hello'))).includes('hello')) process.exit(1)" > "$RUNNER_TEMP/email.ts"
+          docker run --rm --network none -v "$RUNNER_TEMP/email.ts:/tmp/email.ts:ro" "$IMG" bun /tmp/email.ts > /dev/null 2>&1 \
+            || { echo "::error::The image cannot render an email"; exit 1; }
+          echo "An email can be rendered."
+
+          SIZE="$(docker buildx imagetools inspect --raw "$IMG" | jq '[.layers[].size] | add / 1e6 | round')"
+          echo "Built and tried \`sha-$SHA\`: $SIZE MB to download." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Make it the live version
+        if: env.LIVE == 'true'
+        run: docker buildx imagetools create --tag "$IMAGE:main" "$IMAGE:sha-$SHA" > /dev/null
+
+      - name: Redeploy ariva-api on Dokploy
+        # The app's deploy webhook (Deployments tab). With no image in the
+        # payload, Dokploy redeploys the configured image, :main.
+        if: env.LIVE == 'true'
+        env:
+          HOOK: ${{ secrets.DOKPLOY_API_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "No DOKPLOY_API_DEPLOY_HOOK; skipping redeploy."; exit 0; fi
+          # Dokploy answers 301 (not an error to curl -f) when it skips a deploy,
+          # so check for 200 and show its message.
+          CODE="$(curl -sS -X POST "$HOOK" -o hook-reply.json -w '%{http_code}')"
+          echo "Dokploy answered $CODE: $(cat hook-reply.json)"
+          [ "$CODE" = 200 ] || { echo "::error::Dokploy did not redeploy ariva-api"; exit 1; }
+          echo "Redeploy requested for \`main\` (\`sha-$SHA\`)." >> "$GITHUB_STEP_SUMMARY"
