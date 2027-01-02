@@ -1,0 +1,14 @@
+ScreenshotUITests/testScreensInLight
+ScreenshotUITests/testTasksInLight
+ScreenshotUITests/testProjectsInLight
+
+DemoUITests
+
+ProjectUITests
+
+DarkScreenshotUITests/testScreensInDark
+DarkScreenshotUITests/testTasksInDark
+DarkScreenshotUITests/testProjectsInDark
+ScreenshotUITests/testScreensWithLargeText
+ScreenshotUITests/testTasksWithLargeText
+ScreenshotUITests/testProjectsWithLargeText
