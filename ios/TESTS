@@ -1,0 +1,7 @@
+TimeUITests
+
+ScreenshotUITests/testTimeInLight ScreenshotUITests/testFocusInLight
+
+ScreenshotUITests/testTimeWithLargeText ScreenshotUITests/testFocusWithLargeText
+
+DarkScreenshotUITests/testTimeInDark DarkScreenshotUITests/testFocusInDark ReminderUITests/testStopOnTheReminderOfATimer ReminderUITests/testSkipOnTheReminderOfABreak
