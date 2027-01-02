@@ -2,13 +2,18 @@ ScreenshotUITests/testScreensInLight
 ScreenshotUITests/testTasksInLight
 ScreenshotUITests/testProjectsInLight
 
-DemoUITests
+DemoUITests/testMoveBetweenScreens
+DemoUITests/testCompleteAndDeleteATask
+DemoUITests/testEditATask
+DemoUITests/testSwitchWorkspace
+ProjectUITests/testSortTheInbox
+ProjectUITests/testFinishASprint
+ProjectUITests/testChangeSeveralTasksTogether
+ProjectUITests/testTheDay
 
-ProjectUITests
-
-DarkScreenshotUITests/testScreensInDark
 DarkScreenshotUITests/testTasksInDark
 DarkScreenshotUITests/testProjectsInDark
+
 ScreenshotUITests/testScreensWithLargeText
 ScreenshotUITests/testTasksWithLargeText
 ScreenshotUITests/testProjectsWithLargeText
