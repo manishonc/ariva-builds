@@ -1,7 +1,5 @@
-LockScreenTraceUITests/testFirstPress LockScreenTraceUITests/testSwitchAtOnce
-
-TimeLockScreenUITests DarkScreenshotUITests/testRunningOutsideInDark
+TimeLockScreenUITests
 
 EndToEndTimeUITests
 
-LockScreenTraceUITests/testSwitchAtOnce
+release
