@@ -1,7 +1,7 @@
-TimeLockScreenUITests
+LockScreenTraceUITests/testSwitch
 
-DarkScreenshotUITests/testRunningOutsideInDark DarkScreenshotUITests/testTimeInDark
+LockScreenTraceUITests/testStay LockScreenTraceUITests/testSwitchAnswered
 
 EndToEndTimeUITests
 
-TimeUITests
+LockScreenTraceUITests/testSwitchNew
