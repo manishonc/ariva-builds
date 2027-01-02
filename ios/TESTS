@@ -1,7 +1,7 @@
-LockScreenTraceUITests/testSwitch
+LockScreenTraceUITests/testFirstPress LockScreenTraceUITests/testSwitchAtOnce
 
-LockScreenTraceUITests/testStay LockScreenTraceUITests/testSwitchAnswered
+TimeLockScreenUITests DarkScreenshotUITests/testRunningOutsideInDark
 
 EndToEndTimeUITests
 
-LockScreenTraceUITests/testSwitchNew
+LockScreenTraceUITests/testSwitchAtOnce
